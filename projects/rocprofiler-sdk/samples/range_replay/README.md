@@ -62,6 +62,8 @@ idempotent. Two separate checks use it, and they verify different things:
 |---|---|---|---|
 | `range-replay-basic` | 4 passes | `REPLAYED` | The whole loop: one CONFIG, three PASS callbacks (passes 1-3), one CLOSE, and a zero divergence count. |
 | `range-replay-counters` | 4 passes, a counter per pass | `REPLAYED` | The reason to replay a range: pass 0 collects `SQ_WAVES`, pass 1 `GRBM_COUNT`, pass 2 `GRBM_GUI_ACTIVE`, pass 3 `SQ_WAVES` again, each over the same three dispatches. |
+| `range-replay-counters-then-pc-sampling` | 4 passes; counters then PC sampling on the last | `REPLAYED` | Localized context toggles (`replay_local_start/stop_context_cb`): passes 0–2 collect `SQ_WAVES`, pass 3 enables PC sampling. Same pattern as `samples/kernel_replay/counters_then_pc_sampling_client.cpp`. |
+| `range-replay-att` | 2 passes; counters then ATT on the last | `REPLAYED` | Pass 0 collects `SQ_WAVES`, pass 1 enables Advanced Thread Trace via the same local-context swap. Same pattern as `samples/kernel_replay/att_client.cpp`. |
 | `range-replay-early-exit` | open-ended passes, stopped by `replay_continue_cb` | `REPLAYED` | `pass_count_cb` returns 0 and `replay_continue_cb` decides after each pass whether to run another. |
 | `range-replay-opt-out` | nothing | `NO_PASS_COUNT` | Leaving `pass_count_cb` NULL is the per-range opt-out: the range is still opened, tracked and closed, but no pass runs. |
 | `range-replay-decline` | 4 passes, application runs `unarmed` | `HOST_JMP_NOT_SET` | A range the SDK declines. CLOSE names the reason, no PASS callback is raised, and the application's result is untouched. |

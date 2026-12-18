@@ -31,8 +31,16 @@ find_package(Threads REQUIRED)
 
 set_source_files_properties(main.cpp roctx_main.cpp PROPERTIES LANGUAGE HIP)
 
+rocprofiler_sdk_pc_sampling_disabled(IS_PC_SAMPLING_DISABLED)
+rocprofiler_sdk_find_trace_decoder()
+
+# Same caveat as samples/kernel_replay: PC sampling is agent-wide and may ignore
+# localized pass overrides, so the counters-then-pcs ctest stays disabled until that
+# service honors local_context_override() at collection time.
+set(RR_PC_SAMPLING_PASS_PARTITION_UNSUPPORTED ON)
+
 function(add_range_replay_sample NAME CLIENT_SRC)
-    cmake_parse_arguments(arg "" "" "ENVIRONMENT" ${ARGN})
+    cmake_parse_arguments(arg "PC_SAMPLING;ATT" "" "ENVIRONMENT" ${ARGN})
 
     add_library(${NAME}-client SHARED)
     target_sources(${NAME}-client PRIVATE ${CLIENT_SRC} client.hpp range.hpp)
@@ -59,15 +67,42 @@ function(add_range_replay_sample NAME CLIENT_SRC)
     rocprofiler_samples_get_preload_env(PRELOAD_ENV ${NAME}-client)
     rocprofiler_samples_get_ld_library_path_env(LIBRARY_PATH_ENV ${NAME}-client)
     set(_env ${PRELOAD_ENV} ${LIBRARY_PATH_ENV} ${arg_ENVIRONMENT})
+    if(arg_ATT)
+        list(APPEND _env "ROCPROFILER_TRACE_DECODER_LIB_PATH=${attdecoder_LIB_DIR}")
+    endif()
 
     add_test(NAME ${NAME} COMMAND $<TARGET_FILE:${NAME}>)
 
     # These are the range-replay feature samples; do not hide them behind the repo-wide
-    # unstable gate.
+    # unstable gate. PC sampling / ATT still drop out when unavailable.
+    set(_disabled OFF)
+    if(arg_PC_SAMPLING)
+        if(RR_PC_SAMPLING_PASS_PARTITION_UNSUPPORTED)
+            set(_disabled ON)
+        else()
+            set(_disabled "${IS_PC_SAMPLING_DISABLED}")
+        endif()
+    endif()
+    if(arg_ATT AND NOT attdecoder_FOUND)
+        set(_disabled ON)
+    endif()
+    set(_skip_regex "PC sampling unavailable|ATT unavailable")
     set_tests_properties(
         ${NAME}
-        PROPERTIES TIMEOUT 120 LABELS "samples;range-replay" ENVIRONMENT "${_env}"
-                   FAIL_REGULAR_EXPRESSION "${ROCPROFILER_DEFAULT_FAIL_REGEX}")
+        PROPERTIES TIMEOUT
+                   120
+                   LABELS
+                   "samples;range-replay"
+                   ENVIRONMENT
+                   "${_env}"
+                   FAIL_REGULAR_EXPRESSION
+                   "${ROCPROFILER_DEFAULT_FAIL_REGEX}"
+                   SKIP_REGULAR_EXPRESSION
+                   "${_skip_regex}"
+                   RUN_SERIAL
+                   ON
+                   DISABLED
+                   "${_disabled}")
 endfunction()
 
 # Divergence checking is what makes this sample a check on repeatability rather than just
@@ -79,6 +114,13 @@ add_range_replay_sample(range-replay-basic basic_client.cpp ENVIRONMENT
 
 # A different hardware counter on every pass over the same range.
 add_range_replay_sample(range-replay-counters counters_client.cpp)
+
+# Counters on passes 0..N-2, PC sampling on the last pass (localized context toggles).
+add_range_replay_sample(range-replay-counters-then-pc-sampling
+                         counters_then_pc_sampling_client.cpp PC_SAMPLING)
+
+# Counters on pass 0, Advanced Thread Trace on the last pass.
+add_range_replay_sample(range-replay-att att_client.cpp ATT)
 
 # Open-ended pass count, stopped by replay_continue_cb.
 add_range_replay_sample(range-replay-early-exit early_exit_client.cpp)
